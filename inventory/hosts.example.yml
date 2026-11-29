@@ -10,6 +10,10 @@ controller:
   hosts:
     ansible01:
       ansible_connection: local
+      mail_to: admin@example.org         # optional result mail, empty: webhook only
+      mail_from: ansible@example.org
+      smtp_host: smtp.example.org
+      smtp_user: ansible@example.org     # smtp_password: vault-encrypted in group_vars/controller.yml
 
 # Host that runs the Prometheus server (address is set in group "apt")
 monitoring:

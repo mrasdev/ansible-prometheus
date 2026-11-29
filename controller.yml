@@ -1,6 +1,7 @@
 ---
 # Sets up the weekly unattended update run on the Ansible control node:
-# wrapper script, systemd service and timer, webhook URL from Ansible Vault.
+# wrapper script, systemd service and timer, webhook URL from Ansible Vault,
+# optionally msmtp for a result mail (set mail_to and the smtp_* variables).
 - name: Set up the weekly update run on the control node
   hosts: controller
   become: true
@@ -12,6 +13,18 @@
         fail_msg: >-
           ha_webhook_url is missing. Create it with
           'ansible-vault encrypt_string --name ha_webhook_url' in group_vars/controller.yml
+
+    - name: Check that the mail settings are complete
+      ansible.builtin.assert:
+        that:
+          - smtp_host | length > 0
+          - smtp_user | length > 0
+          - mail_from | length > 0
+          - smtp_password is defined
+        fail_msg: >-
+          mail_to is set, so smtp_host, smtp_user, mail_from (inventory) and the
+          vault-encrypted smtp_password (group_vars/controller.yml) are required
+      when: mail_to | length > 0
 
     - name: Install git for the wrapper script
       ansible.builtin.apt:
@@ -28,7 +41,23 @@
         group: root
         mode: "0755"
 
-    - name: Deploy webhook URL for the service (secret, not shown in --diff)
+    - name: Install msmtp for the result mail (no msmtp-mta, so no system-wide sendmail)
+      ansible.builtin.apt:
+        name: msmtp
+        state: present
+      when: mail_to | length > 0
+
+    - name: Deploy msmtp configuration (contains the SMTP password, not shown in --diff)
+      ansible.builtin.template:
+        src: msmtprc.j2
+        dest: /etc/msmtprc
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+      when: mail_to | length > 0
+
+    - name: Deploy webhook URL and mail recipient for the service (secret, not shown in --diff)
       ansible.builtin.template:
         src: ansible-update.env.j2
         dest: /etc/ansible-update.env

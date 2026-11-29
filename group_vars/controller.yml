@@ -2,7 +2,16 @@
 #
 # ha_webhook_url is a secret and stored encrypted. Create it on the control node:
 #   ansible-vault encrypt_string --vault-password-file ~/.ansible-vault-pass --name ha_webhook_url
-# and paste the output below. Only this value is encrypted, so update.yml runs without the vault password.
+# and paste the output below. Only the secrets are encrypted, so update.yml runs without the vault password.
+#
+# Result mail (optional): set mail_to, smtp_host, smtp_user and mail_from for the control node in the
+# git-ignored inventory, and add smtp_password the same way as ha_webhook_url (--stdin-name smtp_password).
+# Empty mail_to: no mail, only the webhook.
+mail_to: ""
+mail_from: ""
+smtp_host: ""
+smtp_port: 465
+smtp_user: ""
 ha_webhook_url: !vault |
           $ANSIBLE_VAULT;1.1;AES256
           34366233333631666264393834396639373165623566656639383864356233306636353763393363
