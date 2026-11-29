@@ -16,8 +16,8 @@ by building something I actually run at home:
 - idempotent tasks using the `apt`, `systemd_service` and `template` modules
 - Jinja2 templates generated from inventory data
 - handlers that restart a service only when its configuration changed
-- unattended runs from a systemd timer, with the result reported to Home Assistant
-- the control node itself configured by a playbook, its secret kept in Ansible Vault
+- unattended runs from a systemd timer, with the result reported to Home Assistant and by mail
+- the control node itself configured by a playbook, its secrets kept in Ansible Vault
 - testing and linting playbooks in GitHub Actions, including an idempotence check
 
 Prometheus and node_exporter are installed from the Debian packages.
@@ -94,18 +94,29 @@ against overlapping runs, does:
 2. `ansible-playbook update.yml`
 3. a summary to Home Assistant via webhook: `ok` or `failed`, hosts that
    need a reboot or a manual update, failed or unreachable hosts
+4. optionally a mail with the same summary and the full playbook output,
+   sent with `msmtp` over an SMTP relay. A push notification is quickly
+   swiped away, the mail stays in the inbox as a record of every run.
 
 [`controller.yml`](controller.yml) deploys the script, the
 [service](files/ansible-update.service) and the [timer](files/ansible-update.timer)
 and enables the timer. The control node is therefore reproducible from the
 repository like every other host.
 
-The webhook URL is a secret. It is stored in
+The webhook URL and the SMTP password are secrets. They are stored in
 [`group_vars/controller.yml`](group_vars/controller.yml), encrypted with
-`ansible-vault encrypt_string`. Only this single value is encrypted, so
+`ansible-vault encrypt_string`. Only these values are encrypted, so
 `update.yml` runs without the vault password. `controller.yml` writes the
-URL to `/etc/ansible-update.env` (mode `0600`) with `diff: false`, so it
-does not show up in `--diff` output either.
+URL to `/etc/ansible-update.env` and the SMTP settings to `/etc/msmtprc`
+(both mode `0600`) with `diff: false`, so they do not show up in `--diff`
+output either.
+
+The mail is optional: it is sent only if `mail_to` is set. Addresses and
+the SMTP host are set for the control node in the git-ignored inventory
+(see [`inventory/hosts.example.yml`](inventory/hosts.example.yml)), so they
+stay out of the public repository. Only `msmtp` is installed, not
+`msmtp-mta`: the control node gets no system-wide `sendmail`, so packages
+like `apt-listchanges` cannot start sending mails on their own.
 
 ## Backups: not done by Ansible
 
@@ -208,6 +219,17 @@ ansible-playbook controller.yml --vault-password-file ~/.ansible-vault-pass
 systemctl list-timers ansible-update.timer
 ```
 
+For the optional result mail, set `mail_to` and the `smtp_*` variables in
+the inventory, encrypt the SMTP password the same way, deploy again and
+send a test mail:
+
+```
+read -rs PW && printf '%s' "$PW" | ansible-vault encrypt_string --vault-password-file ~/.ansible-vault-pass --stdin-name smtp_password >> group_vars/controller.yml; unset PW
+echo >> group_vars/controller.yml
+ansible-playbook controller.yml --vault-password-file ~/.ansible-vault-pass
+printf 'Subject: msmtp test\n\ntest\n' | msmtp you@example.org
+```
+
 Afterwards, `http://<prometheus-host>:9090/targets` lists every node.
 All of them should be `UP`.
 
@@ -256,6 +278,7 @@ real hosts.
 - [x] Weekly unattended update run via systemd timer, result reported to Home Assistant
 - [x] Linting in CI: yamllint, ansible-lint (production profile), syntax check
 - [x] Timer, service unit and wrapper script in the repository, deployed by `controller.yml`; webhook URL in Ansible Vault
+- [x] Optional result mail via msmtp, SMTP password in Ansible Vault
 
 Out of scope for this project: alerting rules and Alertmanager, Grafana
 dashboards, TLS, and creating containers with `community.general.proxmox`.
