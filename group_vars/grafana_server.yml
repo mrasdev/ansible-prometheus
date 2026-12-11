@@ -1,0 +1,15 @@
+# Variables for the Grafana server (grafana.yml)
+#
+# grafana_token is the token of a Grafana service account with the role Admin
+# (Administration > Users and access > Service accounts). It is a secret and
+# stored encrypted. Create it on the control node:
+#   read -rs T && printf '%s' "$T" | ansible-vault encrypt_string --vault-password-file ~/.ansible-vault-pass \
+#     --stdin-name grafana_token >> group_vars/grafana_server.yml; unset T
+grafana_token: !vault |
+          $ANSIBLE_VAULT;1.1;AES256
+          39386462376435343535376462653965646332343663666535366134663661313133636535333764
+          6333653331663931346234633730343236633236653034310a383439646432333634363338633334
+          30393262613539343765656263363364373234626238643930663863376632363939643562363364
+          3761303636323435390a396565303832636637343164613030636336396134336636653665613735
+          37346536643362383732646264316461643835643362383334623261343937343766376538663064
+          3033393331333734653939626439623766643266313836623439

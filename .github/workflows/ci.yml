@@ -31,7 +31,7 @@ jobs:
 
       - name: Syntax check all playbooks
         run: |
-          for pb in site.yml update.yml controller.yml; do
+          for pb in site.yml update.yml controller.yml grafana.yml; do
             ansible-playbook -i inventory/local.yml --syntax-check "$pb"
           done
 

@@ -1,0 +1,59 @@
+# Alert rules for Prometheus, deployed to /etc/prometheus/rules/ by site.yml.
+# An alert fires when "expr" returns a result for the time in "for".
+# Alertmanager sends it by mail (see templates/alertmanager.yml.j2).
+groups:
+  - name: homelab
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} auf {{ $labels.instance }} nicht erreichbar"
+          description: "Prometheus erreicht das Ziel seit mindestens 5 Minuten nicht. Host aus oder Exporter gestoppt?"
+
+      - alert: FilesystemAlmostFull
+        expr: >-
+          100 * (1 - node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs|zfs"}
+          / node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs|zfs"}) > 80
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.mountpoint }} auf {{ $labels.host }} zu {{ $value | printf \"%.0f\" }} % belegt"
+          description: "Das Dateisystem ist seit 15 Minuten über 80 % belegt."
+
+      - alert: FilesystemFullSoon
+        expr: >-
+          predict_linear(node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs|zfs"}[24h], 7 * 86400) < 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.mountpoint }} auf {{ $labels.host }} in weniger als 7 Tagen voll (Trend)"
+          description: >-
+            predict_linear schreibt den Verlauf des freien Platzes der letzten 24 Stunden fort.
+            Typische Ursache: Logs, die nicht rotiert werden.
+
+      - alert: SystemdUnitFailed
+        expr: node_systemd_unit_state{state="failed"} == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dienst {{ $labels.name }} auf {{ $labels.host }} ist failed"
+          description: "systemctl status {{ $labels.name }} zeigt die Ursache."
+
+      - alert: ProxmoxStorageAlmostFull
+        expr: >-
+          100 * pve_disk_usage_bytes{id=~"storage/.*", id!~".*/mrnas"}
+          / pve_disk_size_bytes{id=~"storage/.*", id!~".*/mrnas"} > 80
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Proxmox-Storage {{ $labels.id }} zu {{ $value | printf \"%.0f\" }} % belegt"
+          description: >-
+            Bei local-lvm (Thin Pool) bleiben alle Container darauf stehen, wenn er voll ist.
+            Die NAS (mrnas) ist ausgenommen, sie wird separat überwacht.

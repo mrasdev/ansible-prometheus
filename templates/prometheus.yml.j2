@@ -5,11 +5,30 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+# Alert rules (files/alert-rules.yml), checked with promtool before deployment
+rule_files:
+  - /etc/prometheus/rules/*.yml
+{% if alert_mail_to | length > 0 %}
+
+# Alerts go to Alertmanager on this host, which sends the mails
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['127.0.0.1:9093']
+{% endif %}
+
 scrape_configs:
   # Prometheus monitors itself
   - job_name: prometheus
     static_configs:
       - targets: ['localhost:9090']
+{% if alert_mail_to | length > 0 %}
+
+  # Alertmanager, so "Targets down" notices when it stops
+  - job_name: alertmanager
+    static_configs:
+      - targets: ['127.0.0.1:9093']
+{% endif %}
 
   # node_exporter on all hosts of group "nodes"
   - job_name: node
@@ -19,3 +38,29 @@ scrape_configs:
         labels:
           host: '{{ host }}'
 {% endfor %}
+    # The systemd collector writes one series per unit and state (5 states).
+    # Only "failed" is used, dropping the rest saves about 20 % of all series.
+    metric_relabel_configs:
+      - source_labels: [__name__, state]
+        regex: 'node_systemd_unit_state;(active|activating|deactivating|inactive)'
+        action: drop
+{% if groups['hypervisor'] | default([]) | length > 0 %}
+
+  # pve_exporter on this host reads all guests from the Proxmox API.
+  # The Proxmox host is passed as ?target=, the exporter itself is local.
+  - job_name: pve
+    metrics_path: /pve
+    params:
+      module: [default]
+      cluster: ['1']
+      node: ['1']
+    static_configs:
+      - targets: ['{{ hostvars[groups.hypervisor[0]].ansible_host }}']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9221
+{% endif %}

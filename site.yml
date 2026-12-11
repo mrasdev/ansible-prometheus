@@ -20,18 +20,162 @@
         enabled: true
       ignore_errors: "{{ ansible_check_mode }}"  # in --check the package is not really installed
 
-# Play 2: the monitoring host gets the Prometheus server
+# Play 2: the monitoring host gets the Prometheus server with alert rules,
+# pve_exporter for the Proxmox guests (if there is a host in group "hypervisor")
+# and Alertmanager for mails (if mail_to is set for the control node)
 - name: Set up Prometheus server
   hosts: monitoring
   become: true
+
+  vars:
+    pve_exporter_version: "3.12.0"
+    pve_exporter_venv: /opt/prometheus-pve-exporter
+    pve_api_user: prometheus@pve
+    pve_api_token_name: exporter
+    hypervisor: "{{ groups['hypervisor'] | default([]) | first | default('') }}"
+    # Alert mails use the SMTP settings of the control node (inventory and group_vars/controller.yml)
+    mail_host: "{{ groups['controller'] | default([]) | first | default('') }}"
+    alert_mail_to: "{{ hostvars[mail_host].mail_to | default('') if mail_host | length > 0 else '' }}"
 
   tasks:
     - name: Install Prometheus
       ansible.builtin.apt:
         name: prometheus
         state: present
+        install_recommends: false  # recommends pull in ipmitool and nvme-cli, whose services fail in a container
         update_cache: true
         cache_valid_time: 3600
+
+    - name: Create the directory for alert rules
+      ansible.builtin.file:
+        path: /etc/prometheus/rules
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Deploy alert rules
+      ansible.builtin.copy:
+        src: alert-rules.yml
+        dest: /etc/prometheus/rules/homelab.yml
+        owner: root
+        group: root
+        mode: "0644"
+        validate: promtool check rules %s
+      notify: Reload Prometheus
+
+    - name: Set up Alertmanager (only if mail_to is set for the control node)
+      when: alert_mail_to | length > 0
+      block:
+        - name: Install Alertmanager
+          ansible.builtin.apt:
+            name: prometheus-alertmanager
+            state: present
+            install_recommends: false
+
+        - name: Let Alertmanager listen on localhost only, without cluster port
+          ansible.builtin.lineinfile:
+            path: /etc/default/prometheus-alertmanager
+            regexp: '^ARGS='
+            line: 'ARGS="--web.listen-address=127.0.0.1:9093 --cluster.listen-address="'
+          notify: Restart Alertmanager
+
+        - name: Deploy alertmanager.yml (contains the SMTP password, not shown in --diff)
+          ansible.builtin.template:
+            src: alertmanager.yml.j2
+            dest: /etc/prometheus/alertmanager.yml
+            owner: root
+            group: prometheus
+            mode: "0640"
+            validate: amtool check-config %s
+          diff: false
+          notify: Restart Alertmanager
+
+        - name: Start Alertmanager and enable it at boot
+          ansible.builtin.systemd_service:
+            name: prometheus-alertmanager
+            state: started
+            enabled: true
+          ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Set up pve_exporter (only with a host in group "hypervisor")
+      when: hypervisor | length > 0
+      block:
+        - name: Install python3-venv for pve_exporter
+          ansible.builtin.apt:
+            name: python3-venv
+            state: present
+
+        - name: Install pve_exporter into a virtualenv (not packaged in Debian 12)
+          ansible.builtin.pip:
+            name: "prometheus-pve-exporter=={{ pve_exporter_version }}"
+            virtualenv: "{{ pve_exporter_venv }}"
+            virtualenv_command: python3 -m venv
+          notify: Restart pve_exporter
+
+        - name: Check whether the API token configuration exists
+          ansible.builtin.stat:
+            path: /etc/prometheus/pve.yml
+          register: pve_config
+
+        # The token secret is shown only once, when it is created. So a token is
+        # created only if the configuration file is missing, and an old token with
+        # the same name is removed first. The secret never leaves the two hosts.
+        - name: Create a read-only API token on the Proxmox host
+          when: not pve_config.stat.exists
+          delegate_to: "{{ hypervisor }}"
+          block:
+            - name: Create the API user
+              ansible.builtin.command: pveum user add {{ pve_api_user }} --comment "Prometheus pve_exporter, read-only"
+              register: pve_user
+              changed_when: pve_user.rc == 0
+              failed_when: pve_user.rc != 0 and 'already exists' not in pve_user.stderr
+
+            - name: Give the API user the read-only role PVEAuditor
+              ansible.builtin.command: pveum acl modify / --users {{ pve_api_user }} --roles PVEAuditor
+              changed_when: true
+
+            - name: Remove an old token with the same name
+              ansible.builtin.command: pveum user token remove {{ pve_api_user }} {{ pve_api_token_name }}
+              register: pve_token_remove
+              changed_when: pve_token_remove.rc == 0
+              failed_when: false
+
+            - name: Create the API token (inherits the user's read-only rights)
+              ansible.builtin.command: >-
+                pveum user token add {{ pve_api_user }} {{ pve_api_token_name }}
+                --privsep 0 --output-format json
+              register: pve_token
+              changed_when: true
+              no_log: true
+
+        - name: Deploy pve_exporter configuration with the API token
+          ansible.builtin.template:
+            src: pve.yml.j2
+            dest: /etc/prometheus/pve.yml
+            owner: root
+            group: prometheus
+            mode: "0640"
+          when: not pve_config.stat.exists and not ansible_check_mode  # no token in --check
+          no_log: true
+          notify: Restart pve_exporter
+
+        - name: Deploy pve_exporter service unit
+          ansible.builtin.copy:
+            src: prometheus-pve-exporter.service
+            dest: /etc/systemd/system/prometheus-pve-exporter.service
+            owner: root
+            group: root
+            mode: "0644"
+          notify: Restart pve_exporter
+
+        - name: Start pve_exporter and enable it at boot
+          ansible.builtin.systemd_service:
+            name: prometheus-pve-exporter
+            state: started
+            enabled: true
+            daemon_reload: true
+          ignore_errors: "{{ ansible_check_mode }}"
 
     - name: Deploy prometheus.yml with scrape targets from the inventory
       ansible.builtin.template:
@@ -51,8 +195,27 @@
       ignore_errors: "{{ ansible_check_mode }}"
 
   handlers:
+    - name: Reload Prometheus
+      ansible.builtin.systemd_service:
+        name: prometheus
+        state: reloaded
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Restart Alertmanager
+      ansible.builtin.systemd_service:
+        name: prometheus-alertmanager
+        state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
+
     - name: Restart Prometheus
       ansible.builtin.systemd_service:
         name: prometheus
         state: restarted
+      ignore_errors: "{{ ansible_check_mode }}"
+
+    - name: Restart pve_exporter
+      ansible.builtin.systemd_service:
+        name: prometheus-pve-exporter
+        state: restarted
+        daemon_reload: true
       ignore_errors: "{{ ansible_check_mode }}"

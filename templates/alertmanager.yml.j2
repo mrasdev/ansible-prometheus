@@ -1,0 +1,25 @@
+# {{ ansible_managed }}
+# Sends every alert by mail, with the SMTP settings of the control node.
+{% set mail = hostvars[mail_host] %}
+
+global:
+  smtp_smarthost: '{{ mail.smtp_host }}:{{ mail.smtp_port }}'
+  smtp_from: '{{ mail.mail_from }}'
+  smtp_auth_username: '{{ mail.smtp_user }}'
+  smtp_auth_password: '{{ mail.smtp_password }}'
+  # Port 465 is TLS from the first byte, so the server offers no STARTTLS.
+  # Alertmanager would still demand STARTTLS by default and refuse to send.
+  smtp_require_tls: {{ 'false' if mail.smtp_port | int == 465 else 'true' }}
+
+route:
+  receiver: mail
+  group_by: [alertname]  # one mail per alert type, even if several hosts are affected
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 24h   # an alert that is still active is mailed again once a day
+
+receivers:
+  - name: mail
+    email_configs:
+      - to: '{{ alert_mail_to }}'
+        send_resolved: true  # second mail when the problem is gone
