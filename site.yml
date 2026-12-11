@@ -123,7 +123,8 @@
         # the same name is removed first. The secret never leaves the two hosts.
         - name: Create a read-only API token on the Proxmox host
           when: not pve_config.stat.exists
-          delegate_to: "{{ hypervisor }}"
+          # never empty: newer ansible-core resolves delegate_to even for skipped tasks
+          delegate_to: "{{ hypervisor or inventory_hostname }}"
           block:
             - name: Create the API user
               ansible.builtin.command: pveum user add {{ pve_api_user }} --comment "Prometheus pve_exporter, read-only"
