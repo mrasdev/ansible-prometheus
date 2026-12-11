@@ -155,6 +155,10 @@ Two dashboards at the top level of Grafana, tagged `prometheus`, stored as JSON 
 | Proxmox Clients | targets down, running and stopped guests, guests without "start at boot" or backup job, failed systemd units; a table of all guests; filesystem usage with a "full in less than 30 days" forecast; Proxmox storage; top 5 guests by CPU, RAM and network |
 | Proxmox Host | CPU by mode, load, memory, swap, disk throughput and utilisation, uplink traffic, CPU and NVMe temperatures, filesystems |
 
+![Proxmox Clients](docs/images/proxmox-clients.webp)
+
+![Proxmox Host](docs/images/proxmox-host.webp)
+
 Every panel description explains its PromQL query (in German), so the
 dashboards double as notes on the query language.
 
@@ -427,24 +431,8 @@ The runner is Ubuntu, while the targets at home are Debian. Both use the
 same packages, but the CI is not a full substitute for a run against the
 real hosts.
 
-## Status and roadmap
+## Not included
 
-- [x] Prometheus and node_exporter via apt, CI with idempotence check
-- [x] Separate groups for monitored hosts and the Prometheus server
-- [x] Scrape configuration generated from the inventory, validated with promtool
-- [x] Handler: restart only on configuration changes
-- [x] CI hardening: pinned actions, read-only token
-- [x] Deployment to the homelab: node_exporter on the Proxmox host and all containers
-- [x] Weekly unattended update run via systemd timer, result reported to Home Assistant
-- [x] Linting in CI: yamllint, ansible-lint (production profile), syntax check
-- [x] Timer, service unit and wrapper script in the repository, deployed by `controller.yml`; webhook URL in Ansible Vault
-- [x] Optional result mail via msmtp, SMTP password in Ansible Vault
-- [x] pve_exporter with a read-only API token created by the playbook
-- [x] Grafana datasource and dashboards as code, deployed through the HTTP API
-- [x] Alert rules checked with `promtool check rules`, mails via Alertmanager
-- [ ] blackbox_exporter: HTTP checks for the web services
-
-Out of scope for this project: TLS, long-term storage, and
-creating containers with `community.general.proxmox`.
-New containers are cloned from a template in Proxmox and then added to the
-inventory.
+TLS, long-term storage (Prometheus keeps 15 days) and creating containers
+with `community.general.proxmox`. New containers are cloned from a template
+in Proxmox and then added to the inventory.
