@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# API token for pve_exporter, created by site.yml. Delete this file and run
+# site.yml again to get a new token.
+default:
+  user: {{ pve_api_user }}
+  token_name: {{ pve_api_token_name }}
+  token_value: {{ (pve_token.stdout | from_json).value }}
+  verify_ssl: false  # Proxmox uses a self-signed certificate

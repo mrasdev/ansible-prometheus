@@ -1,0 +1,108 @@
+---
+# Prometheus datasource and dashboards for Grafana via its HTTP API.
+# The dashboards go to the top level (no folder) and carry the tag "prometheus".
+#
+# The JSON files in grafana/dashboards/ are the source of truth. The dashboards
+# stay editable in the Grafana GUI, but a GUI change is overwritten on the next
+# run unless it was exported to the repository first.
+#
+# A dashboard is only sent to Grafana if it differs from the file, so a second
+# run reports changed=0.
+- name: Deploy Prometheus datasource and dashboards to Grafana
+  hosts: grafana_server
+  gather_facts: false
+
+  vars:
+    grafana_url: http://localhost:3000
+    grafana_datasource_uid: prometheus  # the dashboards refer to this uid
+    prometheus_url: "http://{{ hostvars[groups['monitoring'][0]].ansible_host }}:9090"
+    grafana_headers:
+      Authorization: "Bearer {{ grafana_token }}"
+    datasource:
+      uid: "{{ grafana_datasource_uid }}"
+      name: Prometheus
+      type: prometheus
+      access: proxy
+      url: "{{ prometheus_url }}"
+      isDefault: false
+      jsonData:
+        timeInterval: 15s  # = scrape_interval, so $__rate_interval covers at least 4 samples
+
+  tasks:
+    - name: Check that the API token is configured
+      ansible.builtin.assert:
+        that: grafana_token is defined
+        fail_msg: >-
+          grafana_token is missing. Create a service account token in Grafana and add it with
+          'ansible-vault encrypt_string --stdin-name grafana_token' to group_vars/grafana_server.yml
+
+    - name: Read the datasource
+      ansible.builtin.uri:
+        url: "{{ grafana_url }}/api/datasources/uid/{{ grafana_datasource_uid }}"
+        headers: "{{ grafana_headers }}"
+        status_code: [200, 404]
+      register: grafana_ds
+
+    - name: Create the datasource
+      ansible.builtin.uri:
+        url: "{{ grafana_url }}/api/datasources"
+        method: POST
+        headers: "{{ grafana_headers }}"
+        body_format: json
+        body: "{{ datasource }}"
+      when: grafana_ds.status == 404
+      changed_when: true
+
+    - name: Update the datasource if it differs
+      ansible.builtin.uri:
+        url: "{{ grafana_url }}/api/datasources/uid/{{ grafana_datasource_uid }}"
+        method: PUT
+        headers: "{{ grafana_headers }}"
+        body_format: json
+        body: "{{ datasource }}"
+      when:
+        - grafana_ds.status == 200
+        - grafana_ds.json.url != datasource.url
+          or grafana_ds.json.name != datasource.name
+          or grafana_ds.json.jsonData.timeInterval | default('') != datasource.jsonData.timeInterval
+      changed_when: true
+
+    - name: Read the dashboard files from the repository (on the control node)
+      ansible.builtin.set_fact:
+        grafana_dashboards: >-
+          {{ grafana_dashboards | default([]) + [lookup('ansible.builtin.file', item) | from_json] }}
+      loop: "{{ query('ansible.builtin.fileglob', playbook_dir ~ '/grafana/dashboards/*.json') | sort }}"
+      loop_control:
+        label: "{{ item | basename }}"
+
+    - name: Read the dashboards from Grafana
+      ansible.builtin.uri:
+        url: "{{ grafana_url }}/api/dashboards/uid/{{ item.uid }}"
+        headers: "{{ grafana_headers }}"
+        status_code: [200, 404]
+      loop: "{{ grafana_dashboards }}"
+      loop_control:
+        label: "{{ item.title }}"
+      register: grafana_current
+
+    # Grafana adds id and version when it stores a dashboard, so they are
+    # ignored in the comparison. The files contain neither of them.
+    - name: Create or update dashboards that differ from the file
+      ansible.builtin.uri:
+        url: "{{ grafana_url }}/api/dashboards/db"
+        method: POST
+        headers: "{{ grafana_headers }}"
+        body_format: json
+        body:
+          dashboard: "{{ item.item }}"
+          folderUid: ""  # top level
+          overwrite: true
+          message: Deployed by Ansible (grafana.yml)
+      loop: "{{ grafana_current.results }}"
+      loop_control:
+        label: "{{ item.item.title }}"
+      when: >-
+        item.status == 404
+        or item.json.meta.folderUid | default('') | length > 0
+        or (item.json.dashboard | dict2items | rejectattr('key', 'in', ['id', 'version']) | items2dict) != item.item
+      changed_when: true

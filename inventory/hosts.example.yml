@@ -20,6 +20,16 @@ monitoring:
   hosts:
     prometheus01:
 
+# Proxmox host for pve_exporter: site.yml creates a read-only API token there
+hypervisor:
+  hosts:
+    pve01:
+
+# Grafana server, gets datasource and dashboards via its HTTP API (grafana.yml)
+grafana_server:
+  hosts:
+    app01:
+
 # Hosts that get node_exporter and are scraped by Prometheus
 nodes:
   hosts:
