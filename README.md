@@ -152,7 +152,7 @@ Two dashboards at the top level of Grafana, tagged `prometheus`, stored as JSON 
 
 | Dashboard | Shows |
 |---|---|
-| Proxmox Clients | targets down, running and stopped guests, guests without "start at boot" or backup job, failed systemd units; a table of all guests; filesystem usage with a "full in less than 30 days" forecast; Proxmox storage; top 5 guests by CPU, RAM and network |
+| Proxmox Clients | targets down, running and stopped guests, guests without "start at boot" or backup job, failed systemd units; a table of all guests; filesystem usage with a "full in less than 30 days" forecast; Proxmox storage; top 8 guests by CPU, RAM and network, root filesystems with the largest increase over 7 days |
 | Proxmox Host | CPU by mode, load, memory, swap, disk throughput and utilisation, uplink traffic, CPU and NVMe temperatures, filesystems |
 
 ![Proxmox Clients](docs/images/proxmox-clients.webp)
