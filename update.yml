@@ -9,12 +9,21 @@
     DEBIAN_FRONTEND: noninteractive
 
   tasks:
+    # Free the package cache first: repos like apt.grafana.com keep old
+    # versions, so autoclean never removes them and the disk fills up.
+    - name: Clean apt cache before upgrade
+      ansible.builtin.apt:
+        clean: true
+
     - name: Upgrade all packages
       ansible.builtin.apt:
         update_cache: true
         upgrade: dist
         autoremove: true
-        autoclean: true
+
+    - name: Clean apt cache after upgrade
+      ansible.builtin.apt:
+        clean: true
 
     - name: Check whether a reboot is required
       ansible.builtin.stat:
