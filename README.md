@@ -102,6 +102,11 @@ but CPU, load and hardware sensors are those of the host:
 | `node_load*` | no | the same value in every container |
 | `node_hwmon_*` | no | every container lists the host's sensors |
 
+The hwmon collector is therefore disabled in containers (`--no-collector.hwmon`
+in `/etc/default/prometheus-node-exporter`, set by `site.yml`). It also failed on
+every scrape there and filled the logs. The Proxmox host keeps it for its
+temperatures.
+
 [pve_exporter](https://github.com/prometheus-pve/prometheus-pve-exporter)
 reads the guests from the Proxmox API instead, with the same numbers as the
 Proxmox GUI. It also covers VMs and stopped guests, which have no

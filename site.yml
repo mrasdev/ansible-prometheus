@@ -20,6 +20,22 @@
         enabled: true
       ignore_errors: "{{ ansible_check_mode }}"  # in --check the package is not really installed
 
+    # In an LXC container the hwmon collector sees the host's sensors and fails
+    # every scrape on paths it cannot read ("collector failed" in the log)
+    - name: Disable the hwmon collector in LXC containers
+      ansible.builtin.lineinfile:
+        path: /etc/default/prometheus-node-exporter
+        regexp: '^ARGS='
+        line: 'ARGS="--no-collector.hwmon"'
+      when: ansible_virtualization_type == "lxc"
+      notify: Restart node_exporter
+
+  handlers:
+    - name: Restart node_exporter
+      ansible.builtin.systemd_service:
+        name: prometheus-node-exporter
+        state: restarted
+
 # Play 2: the monitoring host gets the Prometheus server with alert rules,
 # pve_exporter for the Proxmox guests (if there is a host in group "hypervisor")
 # and Alertmanager for mails (if mail_to is set for the control node)
